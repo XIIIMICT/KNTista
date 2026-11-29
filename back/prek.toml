@@ -1,0 +1,58 @@
+#:schema https://www.schemastore.org/prek.json
+
+# Standalone hook set for the backend workspace: the root, back/ and front/
+# each own theirs, so installing hooks here must not merge them.
+orphan = true
+default_install_hook_types = ["pre-commit"]
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "bun-lock"
+name = "bun lock"
+# A staged package.json can change the resolved graph; refresh the lockfile in
+# the same commit so CI's --frozen-lockfile install cannot go stale.
+entry = "bun install --lockfile-only"
+language = "system"
+pass_filenames = false
+files = '^package\.json$'
+
+[[repos.hooks]]
+id = "oxfmt"
+name = "oxfmt"
+# Pass staged files directly: `bun run format` would rewrite the whole tree
+# while another agent is editing it. JSON is safe to format; CSS does not exist
+# in this workspace.
+entry = "bunx oxfmt"
+language = "system"
+files = '\.(cjs|cts|js|json|jsonc|mjs|mts|ts|tsx)$'
+
+[[repos.hooks]]
+id = "oxlint"
+name = "oxlint"
+entry = "bunx oxlint --fix"
+language = "system"
+# TS only: oxlint cannot lint JSON and would block a JSON-only commit.
+files = '\.(cts|mts|ts|tsx)$'
+
+[[repos.hooks]]
+id = "bun-typecheck"
+name = "bun typecheck"
+# One compiler process for the staged files' whole import graph; parallel runs
+# would fight over the incremental tsbuildinfo.
+entry = "bun run typecheck"
+language = "system"
+require_serial = true
+files = '\.(cjs|cts|js|jsx|mjs|mts|ts|tsx)$'
+
+[[repos.hooks]]
+id = "bun-test"
+name = "bun test"
+# The suite is the regression net: a partial run would call a commit green on
+# evidence it never gathered. Bun's runner is fast enough for every commit.
+entry = "bun run test"
+language = "system"
+pass_filenames = false
+files = '^(package\.json|bunfig\.toml|tsconfig.*\.json|.*\.(cts|mts|ts|tsx))$'

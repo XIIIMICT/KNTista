@@ -1,0 +1,9 @@
+[project]
+name = "kntista-infra"
+version = "0.0.1"
+description = "Stdlib-only infrastructure guards for KNTista (port-binding checks)"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false

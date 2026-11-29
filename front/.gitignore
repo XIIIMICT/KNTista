@@ -1,0 +1,36 @@
+# Deny-all by default (see root .gitignore): whitelist below.
+# Build output, coverage, local env and reports stay out of the index.
+
+*
+!/.gitignore
+!/.dockerignore
+!AGENTS.md
+!Dockerfile
+!bunfig.toml
+!components.json
+!next.config.ts
+!next-env.d.ts
+!oxfmt.config.ts
+!oxlint.config.ts
+!package.json
+!playwright.config.ts
+!postcss.config.ts
+!prek.toml
+!tsconfig.json
+
+# Source and static
+!/public/
+!/public/**
+!/src/
+!/src/**
+!/e2e/
+!/e2e/**
+!/scripts/
+!/scripts/**
+
+# Junk inside the whitelist (last rule wins)
+*.tsbuildinfo
+.env.local
+coverage/
+playwright-report/
+test-results/

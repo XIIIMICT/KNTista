@@ -1,15 +1,5 @@
-import {
-    BadRequestException,
-    Body,
-    Controller,
-    Delete,
-    Get,
-    InternalServerErrorException,
-    Param,
-    Post,
-    Put,
-    Query,
-} from "@nestjs/common";
+import { Can } from "@nestjs/authorization";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/common";
 import {
     ApiBadRequestResponse,
     ApiCreatedResponse,
@@ -18,9 +8,22 @@ import {
     ApiOperation,
 } from "@nestjs/swagger";
 
+import { AdminPolicy } from "../auth/policies";
 import { BaseController } from "./base.controller";
 import { IdParamDto } from "./dto/base.dto";
-import { EventsCreateBodyDto, EventsDeleteBodyDto, EventsSearchQueryDto, EventsUpdateBodyDto } from "./dto/events.dto";
+import {
+    EventsCreateBodyDto,
+    EventsDeleteBodyDto,
+    EventsSearchQueryDto,
+    EventsUpdateBodyDto,
+} from "./dto/events.dto";
+import type {
+    DeletedRowCountResponse,
+    EventResponse,
+    EventWithRelationsResponse,
+    InsertResultResponse,
+    UpdateResultResponse,
+} from "./dto/responses.dto";
 import { EventsService } from "./events.service";
 
 @Controller("events")
@@ -45,57 +48,54 @@ export class EventsController {
 
     @ApiOperation({ summary: "Get all events by date interval" })
     @ApiOkResponse({ example: [EventsController.SWAGGER_EXAMPLES.entity_with_event_count] })
-    @ApiInternalServerErrorResponse({ example: EventsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiInternalServerErrorResponse({
+        example: EventsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can.Anyone()
     @Get()
-    async findAll(@Query() { startDate, endDate }: EventsSearchQueryDto) {
+    findAll(
+        @Query() { startDate, endDate }: EventsSearchQueryDto,
+    ): Promise<EventWithRelationsResponse[]> {
         return this.service.findAll(startDate, endDate);
     }
 
     @ApiOperation({ summary: "Add new item" })
-    @ApiCreatedResponse({ example: { insertedOrRestored: EventsController.SWAGGER_EXAMPLES.entity } })
-    @ApiInternalServerErrorResponse({ example: EventsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiCreatedResponse({
+        example: { insertedOrRestored: EventsController.SWAGGER_EXAMPLES.entity },
+    })
+    @ApiInternalServerErrorResponse({
+        example: EventsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can(AdminPolicy, "manage")
     @Post("new")
-    async insert(@Body() body: EventsCreateBodyDto) {
-        try {
-            return await this.service.insert(body);
-        } catch (e: unknown) {
-            if (typeof e === "object" && e !== null && "message" in e && typeof e.message === "string") {
-                if (e.message === "Some of required fields are undefined") {
-                    throw new BadRequestException(e.message);
-                }
-                throw new InternalServerErrorException(e);
-            }
-            throw new InternalServerErrorException(e);
-        }
+    insert(@Body() body: EventsCreateBodyDto): Promise<InsertResultResponse<EventResponse>> {
+        return this.service.insert(body);
     }
 
     @ApiOperation({ summary: "Update the item" })
     @ApiOkResponse({ example: { updated: EventsController.SWAGGER_EXAMPLES.entity } })
     @ApiBadRequestResponse({ example: EventsController.SWAGGER_EXAMPLES.validation_error })
-    @ApiInternalServerErrorResponse({ example: EventsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiInternalServerErrorResponse({
+        example: EventsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can(AdminPolicy, "manage")
     @Put(":id")
-    async updateOne(@Param() { id }: IdParamDto, @Body() body: EventsUpdateBodyDto) {
-        try {
-            return await this.service.updateOne(id, body);
-        } catch (e: unknown) {
-            if (typeof e === "object" && e !== null && "code" in e && "message" in e) {
-                if (e.code === "P2002") {
-                    throw new BadRequestException(e.message);
-                } else if (e.code === "P2003") {
-                    throw new BadRequestException(e.message);
-                }
-                throw new InternalServerErrorException(e);
-            }
-            throw new InternalServerErrorException(e);
-        }
+    updateOne(
+        @Param() { id }: IdParamDto,
+        @Body() body: EventsUpdateBodyDto,
+    ): Promise<UpdateResultResponse<EventResponse>> {
+        return this.service.updateOne(id, body);
     }
 
     @ApiOperation({ summary: "Delete the items by ids" })
     @ApiOkResponse()
     @ApiBadRequestResponse({ example: EventsController.SWAGGER_EXAMPLES.validation_error })
-    @ApiInternalServerErrorResponse({ example: EventsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiInternalServerErrorResponse({
+        example: EventsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can(AdminPolicy, "manage")
     @Delete()
-    async deleteMany(@Body() { ids }: EventsDeleteBodyDto) {
+    deleteMany(@Body() { ids }: EventsDeleteBodyDto): Promise<DeletedRowCountResponse> {
         return this.service.deleteMany(ids);
     }
 }

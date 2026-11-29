@@ -1,0 +1,24 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": ["opencode-browser"],
+  "mcp": {
+    "servers": {
+      "prisma": {
+        "type": "remote",
+        "url": "https://mcp.prisma.io/mcp"
+      },
+      "arc": {
+        "type": "remote",
+        "url": "https://uiarc.dev/api/mcp"
+      },
+      "next-devtools": {
+        "type": "local",
+        "command": ["bunx", "-y", "next-devtools-mcp@latest"]
+      },
+      "browsermcp": {
+        "type": "local",
+        "command": ["bunx", "-y", "@browsermcp/mcp@latest"]
+      }
+    }
+  }
+}

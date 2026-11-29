@@ -1,36 +1,57 @@
-**/.classpath
-**/.dockerignore
-**/.git
-**/.gitignore
-**/.project
-**/.settings
-**/.toolstarget
-**/.vs
-**/.vscode
-**/.idea
-**/.zed
-**/.next
-**/.cache
-**/*.*proj.user
-**/*.dbmdl
-**/*.jfm
-**/charts
-**/docker-compose*
-**/compose.y*ml
-**/*Dockerfile
+# Secrets first. A copied .env is baked into an image layer even if a later
+# stage does not use it (AUDIT.md D-01); builds must never receive it.
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+
+# VCS, CI and local agent state: not part of any build stage.
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.idea
+.zed
+.bun-install
+.bun-tmp
+*.log
+
+# Dependencies and build outputs are regenerated inside the image. Generated
+# Prisma client is regenerated explicitly in the backend build stage.
+node_modules
 **/node_modules
-**/npm-debug.log
-**/obj
-**/secrets.dev.yaml
-**/values.dev.yaml
-**/build
+dist
 **/dist
-**/LICENSE
-**/*.md
-**/.env.template
+build
+**/build
+generated
+**/generated
+.next
+**/.next
+.react-router
 **/.react-router
-.editorconfig
-helm-charts
+coverage
+**/coverage
 coverage*
+playwright-report
+**/playwright-report
+test-results
+**/test-results
 
-
+# Retired Telegram workspace and local infrastructure/docs are outside the
+# application build context.
+tg
+infra
+docs
+compose*.yaml
+**/compose*.yaml
+Dockerfile*
+**/Dockerfile
+AUDIT.md
+AGENTS.md
+**/AGENTS.md
+README.md
+LICENSE

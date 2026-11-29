@@ -7,22 +7,11 @@ import { LocationsSearchOrCreateFromEventDto } from "./locations.dto";
 
 export class EventsSearchQueryDto {
     @ApiProperty({ required: false, type: "string", format: "date", example: "2025-01-01" })
-    @JoiSchema(
-        Joi.string()
-            .isoDate()
-            .optional()
-            .custom((value: string) => new Date(value)),
-    )
+    @JoiSchema(Joi.date().iso().optional())
     startDate?: Date;
 
     @ApiProperty({ required: false, type: "string", format: "date", example: "2025-01-10" })
-    @JoiSchema(
-        Joi.string()
-            .allow(null)
-            .isoDate()
-            .optional()
-            .custom((value: string) => new Date(value)),
-    )
+    @JoiSchema(Joi.date().iso().allow(null).optional())
     endDate?: Date;
 }
 
@@ -36,26 +25,14 @@ export class EventsCreateBodyDto {
             .or("id", "name")
             .required(),
     )
-    module: IdOrNameDto;
+    module!: IdOrNameDto;
 
     @ApiProperty({ example: ["2025-01-01"] })
-    @JoiSchema(
-        Joi.array()
-            .items(Joi.string().isoDate())
-            .min(1)
-            .required()
-            .custom((values: string[]) => values.map((v) => new Date(v))),
-    )
-    startDates: Date[];
+    @JoiSchema(Joi.array().items(Joi.date().iso()).min(1).required())
+    startDates!: Date[];
 
     @ApiProperty({ required: false, example: "2025-01-10" })
-    @JoiSchema(
-        Joi.string()
-            .allow(null)
-            .isoDate()
-            .optional()
-            .custom((value: string) => new Date(value)),
-    )
+    @JoiSchema(Joi.date().iso().allow(null).optional())
     endDate?: Date;
 
     @ApiProperty()
@@ -71,22 +48,11 @@ export class EventsCreateBodyDto {
             .or("id", "data")
             .required(),
     )
-    location: LocationsSearchOrCreateFromEventDto;
+    location!: LocationsSearchOrCreateFromEventDto;
 
-    @ApiProperty({ example: "Наименование" })
-    @JoiSchema(Joi.string().required())
-    name: string;
-
-    @ApiProperty()
-    @JoiSchema(
-        Joi.object({
-            id: Joi.string().uuid().optional(),
-            name: Joi.string().optional(),
-        })
-            .or("id", "name")
-            .required(),
-    )
-    eventType: IdOrNameDto;
+    @ApiProperty({ example: "Наименование", maxLength: 255 })
+    @JoiSchema(Joi.string().max(255).required())
+    name!: string;
 
     @ApiProperty()
     @JoiSchema(
@@ -97,15 +63,33 @@ export class EventsCreateBodyDto {
             .or("id", "name")
             .required(),
     )
-    responsiblePerson: IdOrNameDto;
+    eventType!: IdOrNameDto;
 
-    @ApiProperty({ example: 10 })
-    @JoiSchema(Joi.number().min(-1).required())
-    participantsCount: number;
+    @ApiProperty()
+    @JoiSchema(
+        Joi.object({
+            id: Joi.string().uuid().optional(),
+            name: Joi.string().optional(),
+        })
+            .or("id", "name")
+            .required(),
+    )
+    responsiblePerson!: IdOrNameDto;
 
-    @ApiProperty({ example: ["https://habr.com/ru/articles/870470/", "https://vk.com/wall-67577440_6457"] })
+    @ApiProperty({
+        example: 10,
+        description: "-1 = все желающие вуза; 0 = все желающие факультета; 1..32767 = точное число",
+        minimum: -1,
+        maximum: 32767,
+    })
+    @JoiSchema(Joi.number().integer().min(-1).max(32767).required())
+    participantsCount!: number;
+
+    @ApiProperty({
+        example: ["https://habr.com/ru/articles/870470/", "https://vk.com/wall-67577440_6457"],
+    })
     @JoiSchema(Joi.array().items(Joi.string().uri()).min(1).required())
-    links: string[];
+    links!: string[];
 }
 
 export class EventsUpdateBodyDto {
@@ -121,23 +105,11 @@ export class EventsUpdateBodyDto {
     module?: IdOrNameDto;
 
     @ApiProperty({ required: false, example: ["2025-01-01"] })
-    @JoiSchema(
-        Joi.array()
-            .items(Joi.string().isoDate())
-            .min(1)
-            .optional()
-            .custom((values: string[]) => values.map((v) => new Date(v))),
-    )
+    @JoiSchema(Joi.array().items(Joi.date().iso()).min(1).optional())
     startDates?: Date[];
 
     @ApiProperty({ required: false, example: "2025-01-10" })
-    @JoiSchema(
-        Joi.string()
-            .allow(null)
-            .isoDate()
-            .optional()
-            .custom((value: string) => new Date(value)),
-    )
+    @JoiSchema(Joi.date().iso().allow(null).optional())
     endDate?: Date;
 
     @ApiProperty({ required: false })
@@ -181,8 +153,14 @@ export class EventsUpdateBodyDto {
     )
     responsiblePerson?: IdOrNameDto;
 
-    @ApiProperty({ required: false, example: 10 })
-    @JoiSchema(Joi.number().min(-1).optional())
+    @ApiProperty({
+        required: false,
+        example: 10,
+        description: "-1 = все желающие вуза; 0 = все желающие факультета; 1..32767 = точное число",
+        minimum: -1,
+        maximum: 32767,
+    })
+    @JoiSchema(Joi.number().integer().min(-1).max(32767).optional())
     participantsCount?: number;
 
     @ApiProperty({
@@ -194,7 +172,9 @@ export class EventsUpdateBodyDto {
 }
 
 export class EventsDeleteBodyDto {
-    @ApiProperty({ example: ["5c041dcb-be0c-456b-90d7-3ffcbf8790d0", "f5050daa-2e61-4f4f-adda-28cea31608ce"] })
+    @ApiProperty({
+        example: ["5c041dcb-be0c-456b-90d7-3ffcbf8790d0", "f5050daa-2e61-4f4f-adda-28cea31608ce"],
+    })
     @JoiSchema(Joi.array().items(Joi.string().uuid()).min(1).required())
-    ids: string[];
+    ids!: string[];
 }

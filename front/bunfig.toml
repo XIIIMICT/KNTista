@@ -1,0 +1,5 @@
+[test]
+# happy-dom registration for bun test.
+preload = ["./src/test-setup.ts"]
+# Unit tests live in src; Playwright owns e2e/.
+root = "./src"

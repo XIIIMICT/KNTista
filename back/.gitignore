@@ -1,0 +1,16 @@
+# Workspace-local build/generation output (also ignored at repository root).
+node_modules/
+dist/
+generated/
+coverage/
+*.tsbuildinfo
+
+# Environment and secrets — never stage them.
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Bun scratch state.
+.bun-install/
+.bun-tmp/

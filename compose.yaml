@@ -1,31 +1,44 @@
+# KNTista local stacks. Profiles are mutually exclusive in normal use:
+#   docker compose --profile prod up -d --build back front
+#   docker compose --profile dev  up --build --watch back-dev front-dev
+# Every host publication is bound to the loopback interface only. There is no
+# public ingress in this repository; infra/check_host_binds.py enforces that
+# rule against the rendered config (including profiles and env expansion).
+name: kntista
+
 services:
   postgres:
     profiles: [prod]
     image: postgres:17-alpine
     container_name: kntista-postgres
-    restart: always
+    restart: unless-stopped
     user: postgres
     env_file:
       - path: .env
         required: true
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required in .env}
     volumes: [postgres-data:/var/lib/postgresql/data]
-    networks: [net]
-    ports: ["5432:5432"]
+    # Loopback only: database administration goes through this host or the
+    # private compose network, never through a public interface.
+    ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks: [net]
 
   postgres-dev:
     profiles: !override [dev]
     extends: postgres
     container_name: kntista-postgres-dev
+    # Separate data and network from prod, and a distinct host port so both
+    # profiles can be rendered (or even started) without a collision.
     volumes: !override [postgres-data-dev:/var/lib/postgresql/data]
+    ports: !override ["127.0.0.1:15433:5432"]
     networks: !override [net-dev]
 
   back:
@@ -34,17 +47,35 @@ services:
     build:
       context: .
       dockerfile: ./back/Dockerfile
+      target: prod
     restart: unless-stopped
     env_file:
       - path: .env
         required: true
     environment:
       NODE_ENV: production
-      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
-    ports: ["5000:3000"]
+      PORT: "3000"
+      # Inside compose the database is a service name, not the host-side
+      # localhost from .env. The rest of the config comes from env_file.
+      DATABASE_URL: "postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}"
+    ports: ["127.0.0.1:5000:3000"]
     depends_on:
       postgres:
         condition: service_healthy
+    # bun is present in both back targets, so one healthcheck serves prod/dev.
+    # The unversioned /health liveness route is deliberately outside /api/v1.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks: [net]
 
   back-dev:
@@ -56,9 +87,13 @@ services:
       dockerfile: ./back/Dockerfile
       target: dev
     environment:
-      RUN_SEED: false
       NODE_ENV: development
-      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-dev:5432/${POSTGRES_DB}"
+      PORT: "3000"
+      # Seeding is an explicit dev step, never something that runs on every
+      # container restart; schema changes come from committed migrations.
+      RUN_SEED: "false"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres-dev:5432/${POSTGRES_DB:?}"
+    ports: !override ["127.0.0.1:15010:3000"]
     depends_on: !override
       postgres-dev:
         condition: service_healthy
@@ -73,16 +108,17 @@ services:
             - dist
             - generated
         - action: sync+restart
-          path: ./.env
-          target: /app/.env
-        - action: sync+restart
           path: ./back/tsconfig.json
           target: /app/back/tsconfig.json
-        - action: sync+restart
-          path: ./back/webpack-hmr.config.js
-          target: /app/back/webpack-hmr.config.js
+        # A schema change requires a fresh generated client, not a file sync.
+        - action: rebuild
+          path: ./back/prisma
+        - action: rebuild
+          path: ./back/prisma.config.ts
         - action: rebuild
           path: ./back/package.json
+        - action: rebuild
+          path: ./back/Dockerfile
         - action: rebuild
           path: ./package.json
         - action: rebuild
@@ -94,17 +130,36 @@ services:
     build:
       context: .
       dockerfile: ./front/Dockerfile
+      target: prod
     restart: unless-stopped
     env_file:
       - path: .env
         required: true
     environment:
       NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
       AUTH_TRUST_HOST: "true"
-    ports: ["3000:3000"]
+      # Browser-facing URL stays in .env; internal calls use the service name.
+      API_BASE_URL: http://back:3000
+    ports: ["127.0.0.1:3000:3000"]
+    # Health, not merely "started": a running container with no ready API is
+    # exactly the failure AUDIT.md D-04 describes.
     depends_on:
       back:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     networks: [net]
 
   front-dev:
@@ -117,10 +172,27 @@ services:
       target: dev
     environment:
       NODE_ENV: development
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      API_BASE_URL: http://back-dev:3000
+    ports: !override ["127.0.0.1:13000:3000"]
     depends_on: !override
       back-dev:
-        condition: service_started
+        condition: service_healthy
     networks: !override [net-dev]
+    # Both dev and prod targets run on Bun, so the probe uses the same runtime.
+    healthcheck: !override
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     develop:
       watch:
         - action: sync
@@ -128,26 +200,17 @@ services:
           target: /app/front
           ignore:
             - node_modules
+            - .next
             - build
             - .react-router
-        - action: sync+restart
-          path: ./.env
-          target: /app/front/.env
         - action: rebuild
           path: ./front/package.json
+        - action: rebuild
+          path: ./front/Dockerfile
         - action: rebuild
           path: ./package.json
         - action: rebuild
           path: ./bun.lock
-        - action: sync+restart
-          path: ./front/tsconfig.json
-          target: /app/front/tsconfig.json
-        - action: sync+restart
-          path: ./front/vite.config.ts
-          target: /app/front/vite.config.ts
-        - action: sync+restart
-          path: ./front/react-router.config.ts
-          target: /app/front/react-router.config.ts
 
 volumes:
   postgres-data:
@@ -156,7 +219,11 @@ volumes:
     name: kntista-postgres-data-dev
 
 networks:
+  # Named bridge networks: services are isolated from the default bridge and
+  # from unrelated compose projects. Neither network is external.
   net:
     name: kntista-net
+    driver: bridge
   net-dev:
     name: kntista-net-dev
+    driver: bridge

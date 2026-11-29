@@ -1,4 +1,5 @@
-const swcDefaultConfig = require("@nestjs/cli/lib/compiler/defaults/swc-defaults").swcDefaultsFactory().swcOptions;
+const swcDefaultConfig =
+    require("@nestjs/cli/lib/compiler/defaults/swc-defaults").swcDefaultsFactory().swcOptions;
 
 export default {
     module: {

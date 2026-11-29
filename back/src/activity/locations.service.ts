@@ -1,25 +1,44 @@
 import { Injectable } from "@nestjs/common";
 
 import { PrismaService } from "../prisma.service";
-
-import { BaseService } from "./base.service";
+import { BaseService, compareByEventCountThenName } from "./base.service";
+import type {
+    InsertResultResponse,
+    LocationEventStatsResponse,
+    LocationResponse,
+    LocationRowResponse,
+    UpdateResultResponse,
+} from "./dto/responses.dto";
 
 @Injectable()
-export class LocationsService extends BaseService<PrismaService["location"]> {
+export class LocationsService extends BaseService {
     constructor(prisma: PrismaService) {
         super(prisma, prisma.location, "locationId");
     }
 
-    async findAll() {
-        return super.findAll({
+    async findAll(): Promise<LocationEventStatsResponse[]> {
+        const { items, counts } = await this.findAllRows({
             id: true,
             name: true,
             isOffline: true,
             address: true,
         });
+        return items
+            .map(({ id, name, isOffline, address }) => ({
+                id,
+                name,
+                isOffline: isOffline ?? false,
+                address: address ?? null,
+                currentMonthEventCount: counts[id] ?? 0,
+            }))
+            .toSorted(compareByEventCountThenName);
     }
 
-    async search(name?: string, isOffline?: boolean, address?: string | null) {
+    async search(
+        name?: string,
+        isOffline?: boolean,
+        address?: string | null,
+    ): Promise<LocationResponse[]> {
         const where = {
             isDeleted: false,
             ...(name
@@ -43,7 +62,7 @@ export class LocationsService extends BaseService<PrismaService["location"]> {
                     }),
         };
 
-        return this.prisma.location.findMany({
+        const items = await this.prisma.location.findMany({
             select: {
                 id: true,
                 name: true,
@@ -53,9 +72,19 @@ export class LocationsService extends BaseService<PrismaService["location"]> {
             where,
             orderBy: { name: "asc" },
         });
+        return items.map(({ id, name: itemName, isOffline: offline, address: itemAddress }) => ({
+            id,
+            name: itemName,
+            isOffline: offline,
+            address: itemAddress,
+        }));
     }
 
-    async insert(name: string, isOffline: boolean, address?: string | null) {
+    async insert(
+        name: string,
+        isOffline: boolean,
+        address?: string | null,
+    ): Promise<InsertResultResponse<LocationRowResponse>> {
         const existing = await this.prisma.location.findUnique({
             where: { name_isOffline: { name, isOffline } },
         });
@@ -65,7 +94,7 @@ export class LocationsService extends BaseService<PrismaService["location"]> {
                     where: { id: existing.id },
                     data: { isDeleted: false },
                 });
-                return { insertedOrRestored: updated };
+                return { insertedOrRestored: LocationsService.toRowResponse(updated) };
             }
             return { insertedOrRestored: null };
         }
@@ -73,13 +102,17 @@ export class LocationsService extends BaseService<PrismaService["location"]> {
         const created = await this.prisma.location.create({
             data: { name, isOffline, address },
         });
-        return { insertedOrRestored: created };
+        return { insertedOrRestored: LocationsService.toRowResponse(created) };
     }
 
     async updateOne(
         id: string,
-        { name, isOffline, address }: { name?: string; isOffline?: boolean; address?: string | null },
-    ) {
+        {
+            name,
+            isOffline,
+            address,
+        }: { name?: string; isOffline?: boolean; address?: string | null },
+    ): Promise<UpdateResultResponse<LocationRowResponse>> {
         const data = {
             ...(name !== undefined && { name }),
             ...(address !== undefined && { address }),
@@ -96,8 +129,24 @@ export class LocationsService extends BaseService<PrismaService["location"]> {
         });
         if (result.count > 0) {
             const updated = await this.prisma.location.findFirst({ where: { id } });
-            return { updated };
+            return { updated: updated ? LocationsService.toRowResponse(updated) : null };
         }
         return { updated: null };
+    }
+
+    private static toRowResponse(row: {
+        id: string;
+        name: string;
+        isOffline: boolean;
+        address: string | null;
+        isDeleted: boolean;
+    }): LocationRowResponse {
+        return {
+            id: row.id,
+            name: row.name,
+            isOffline: row.isOffline,
+            address: row.address,
+            isDeleted: row.isDeleted,
+        };
     }
 }

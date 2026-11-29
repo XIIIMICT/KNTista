@@ -1,0 +1,5 @@
+[test]
+# Unit tests live next to the code they exercise; e2e belongs to the front workspace.
+root = "./src"
+# Nest decorators need the reflect-metadata polyfill before any module is loaded.
+preload = ["./src/test-setup.ts"]

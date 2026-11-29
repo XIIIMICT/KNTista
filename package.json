@@ -3,12 +3,18 @@
     "version": "0.0.1",
     "private": true,
     "type": "module",
-    "workspaces": ["front", "back", "tg"],
+    "workspaces": ["back", "front"],
     "scripts": {
-        "prepare": "husky"
-    },
-    "devDependencies": {
-        "husky": "^9.1.7",
-        "lint-staged": "^16.2.7"
+        "deps": "bun install",
+        "lint": "bun run --cwd back lint && bun run --cwd front lint",
+        "lint:check": "bun run --cwd back lint:check && bun run --cwd front lint:check",
+        "format": "bun run --cwd back format && bun run --cwd front format",
+        "format:check": "bun run --cwd back format:check && bun run --cwd front format:check",
+        "typecheck": "bun run --cwd back typecheck && bun run --cwd front typecheck",
+        "test": "bun run --cwd back test && bun run --cwd front test",
+        "build": "bun run --cwd back build && bun run --cwd front build",
+        "dev": "docker compose --profile dev up --build --watch back-dev front-dev",
+        "prod": "docker compose --profile prod up -d --build back front",
+        "hooks:install": "prek install"
     }
 }

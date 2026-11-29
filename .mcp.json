@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "prisma": {
+      "type": "http",
+      "url": "https://mcp.prisma.io/mcp"
+    },
+    "arc": {
+      "type": "http",
+      "url": "https://uiarc.dev/api/mcp"
+    },
+    "next-devtools": {
+      "command": "bunx",
+      "args": ["-y", "next-devtools-mcp@latest"]
+    },
+    "browsermcp": {
+      "command": "bunx",
+      "args": ["-y", "@browsermcp/mcp@latest"]
+    }
+  }
+}

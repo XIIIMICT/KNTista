@@ -12,20 +12,17 @@ enum UserRoles {
   ADMIN
 }
 
+// Users are owned by this application. @nestjs/authentication never reads the
+// table itself: UsersRepository is the only place that sees passwordHash.
 model User {
   id            String    @id @default(uuid()) @db.Uuid
-  tgId          Int?      @unique
-  name          String
   email         String    @unique
-  password      String
-  role          UserRoles
+  name          String?
+  passwordHash  String
   emailVerified Boolean   @default(false)
-  image         String?
+  role          UserRoles @default(USER)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-  isDeleted     Boolean   @default(false)
-  sessions      Session[]
-  accounts      Account[]
 
   @@map("Users")
 }
@@ -37,6 +34,7 @@ model Module {
   isDeleted Boolean @default(false)
   events    Event[]
 
+  @@unique([number])
   @@map("Modules")
 }
 
@@ -85,54 +83,12 @@ model Event {
   responsiblePerson   ResponsiblePerson @relation(fields: [responsiblePersonId], references: [id])
   participantsCount   Int               @db.SmallInt
   links               String[]          @db.Text
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
 
+  @@index([moduleId])
+  @@index([locationId])
+  @@index([eventTypeId])
+  @@index([responsiblePersonId])
   @@map("Events")
-}
-
-model Session {
-  id        String   @id
-  expiresAt DateTime
-  token     String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  ipAddress String?
-  userAgent String?
-  userId    String   @db.Uuid
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([token])
-  @@index([userId])
-  @@map("session")
-}
-
-model Account {
-  id                    String    @id
-  accountId             String
-  providerId            String
-  userId                String    @db.Uuid
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
-  scope                 String?
-  password              String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-
-  @@index([userId])
-  @@map("account")
-}
-
-model Verification {
-  id         String   @id
-  identifier String
-  value      String
-  expiresAt  DateTime
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  @@index([identifier])
-  @@map("verification")
 }

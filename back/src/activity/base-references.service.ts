@@ -1,71 +1,60 @@
 import { PrismaService } from "../prisma.service";
+import {
+    BaseService,
+    mapReferenceRow,
+    ReferenceCreateArgs,
+    ReferenceModelDelegate,
+} from "./base.service";
+import { EventForeignKey } from "./base.service";
+import type {
+    InsertResultResponse,
+    ReferenceRowResponse,
+    UpdateResultResponse,
+} from "./dto/responses.dto";
 
-import { BaseModelDelegate, BaseService, EventForeignKey, FindFirstArgs, FindFirstResult } from "./base.service";
+export abstract class BaseReferencesService extends BaseService {
+    declare protected readonly model: ReferenceModelDelegate;
 
-type ReferenceModelDelegate = BaseModelDelegate & {
-    create: (args: { data: unknown }) => PromiseLike<unknown>;
-    update: (args: { data: unknown; where: unknown }) => PromiseLike<unknown>;
-};
-
-type CreateArgs<M extends ReferenceModelDelegate> = M extends { create: (args: infer A) => unknown } ? A : never;
-type CreateData<M extends ReferenceModelDelegate> = CreateArgs<M> extends { data: infer D } ? D : never;
-type UpdateArgs<M extends ReferenceModelDelegate> = M extends { update: (args: infer A) => unknown } ? A : never;
-type CreateResult<M extends ReferenceModelDelegate> = M extends { create: (...args: unknown[]) => infer R }
-    ? Awaited<R>
-    : never;
-type UpdateResult<M extends ReferenceModelDelegate> = M extends { update: (...args: unknown[]) => infer R }
-    ? Awaited<R>
-    : never;
-
-interface SoftDeleteResult {
-    id: string;
-    isDeleted: boolean;
-}
-
-export abstract class BaseReferencesService<
-    M extends ReferenceModelDelegate = ReferenceModelDelegate,
-> extends BaseService<M> {
-    protected constructor(prisma: PrismaService, model: M, eventForeignKey: EventForeignKey) {
+    protected constructor(
+        prisma: PrismaService,
+        model: ReferenceModelDelegate,
+        eventForeignKey: EventForeignKey,
+    ) {
         super(prisma, model, eventForeignKey);
     }
 
-    protected abstract buildCreateData(name: string): CreateData<M> | Promise<CreateData<M>>;
+    protected abstract buildCreateData(
+        name: string,
+    ): ReferenceCreateArgs["data"] | Promise<ReferenceCreateArgs["data"]>;
 
-    async insert(name: string) {
-        const findArgs = {
+    async insert(name: string): Promise<InsertResultResponse<ReferenceRowResponse>> {
+        const existing = await this.model.findFirst({
             select: { id: true, isDeleted: true },
             where: { name },
-        } as FindFirstArgs<M>;
-        const existing = (await this.model.findFirst(findArgs)) as SoftDeleteResult | null;
+        });
         if (existing) {
             if (existing.isDeleted) {
-                const updateArgs = {
+                const updated = await this.model.update({
                     where: { id: existing.id },
                     data: { isDeleted: false },
-                } as UpdateArgs<M>;
-                const updated = (await this.model.update(updateArgs)) as UpdateResult<M>;
-                return { insertedOrRestored: updated };
+                });
+                return { insertedOrRestored: mapReferenceRow(updated) };
             }
             return { insertedOrRestored: null };
         }
 
-        const createArgs = {
-            data: await this.buildCreateData(name),
-        } as CreateArgs<M>;
-        const created = (await this.model.create(createArgs)) as CreateResult<M>;
-        return { insertedOrRestored: created };
+        const created = await this.model.create({ data: await this.buildCreateData(name) });
+        return { insertedOrRestored: mapReferenceRow(created) };
     }
 
-    async updateOne(id: string, newName: string) {
-        const updateArgs = {
-            data: { name: newName },
-            where: { id },
-        };
-        const result = await this.model.updateMany(updateArgs);
+    async updateOne(
+        id: string,
+        newName: string,
+    ): Promise<UpdateResultResponse<ReferenceRowResponse>> {
+        const result = await this.model.updateMany({ data: { name: newName }, where: { id } });
         if (result.count > 0) {
-            const findArgs = { where: { id } };
-            const updated = (await this.model.findFirst(findArgs)) as FindFirstResult<M>;
-            return { updated };
+            const updated = await this.model.findFirst({ where: { id } });
+            return { updated: updated ? mapReferenceRow(updated) : null };
         }
         return { updated: null };
     }

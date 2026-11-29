@@ -1,14 +1,5 @@
-import {
-    BadRequestException,
-    Body,
-    Controller,
-    Get,
-    InternalServerErrorException,
-    Param,
-    Post,
-    Put,
-    Query,
-} from "@nestjs/common";
+import { Can } from "@nestjs/authorization";
+import { Body, Controller, Get, Param, Post, Put, Query } from "@nestjs/common";
 import {
     ApiBadRequestResponse,
     ApiCreatedResponse,
@@ -17,9 +8,21 @@ import {
     ApiOperation,
 } from "@nestjs/swagger";
 
+import { AdminPolicy } from "../auth/policies";
 import { BaseController } from "./base.controller";
 import { IdParamDto } from "./dto/base.dto";
-import { LocationsCreateBodyDto, LocationsSearchQueryDto, LocationsUpdateBodyDto } from "./dto/locations.dto";
+import {
+    LocationsCreateBodyDto,
+    LocationsSearchQueryDto,
+    LocationsUpdateBodyDto,
+} from "./dto/locations.dto";
+import type {
+    InsertResultResponse,
+    LocationEventStatsResponse,
+    LocationResponse,
+    LocationRowResponse,
+    UpdateResultResponse,
+} from "./dto/responses.dto";
 import { LocationsService } from "./locations.service";
 
 @Controller("locations")
@@ -47,41 +50,55 @@ export class LocationsController extends BaseController<LocationsService> {
 
     @ApiOperation({ summary: "Search or get all active items" })
     @ApiOkResponse({ example: [LocationsController.SWAGGER_EXAMPLES.entity] })
-    @ApiInternalServerErrorResponse({ example: LocationsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiInternalServerErrorResponse({
+        example: LocationsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can.Anyone()
     @Get()
-    async search(@Query() { name, isOffline, address }: LocationsSearchQueryDto) {
+    search(
+        @Query() { name, isOffline, address }: LocationsSearchQueryDto,
+    ): Promise<LocationResponse[]> {
         return this.service.search(name, isOffline, address);
     }
 
     @ApiOperation({ summary: "Get all active items" })
     @ApiOkResponse({ example: [LocationsController.SWAGGER_EXAMPLES.entity_with_event_count] })
-    @ApiInternalServerErrorResponse({ example: LocationsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiInternalServerErrorResponse({
+        example: LocationsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can.Anyone()
     @Get("event-stats")
-    async findAll() {
+    findAll(): Promise<LocationEventStatsResponse[]> {
         return this.service.findAll();
     }
 
     @ApiOperation({ summary: "Add new item" })
-    @ApiCreatedResponse({ example: { insertedOrRestored: LocationsController.SWAGGER_EXAMPLES.entity } })
-    @ApiInternalServerErrorResponse({ example: LocationsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiCreatedResponse({
+        example: { insertedOrRestored: LocationsController.SWAGGER_EXAMPLES.entity },
+    })
+    @ApiInternalServerErrorResponse({
+        example: LocationsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can(AdminPolicy, "manage")
     @Post("new")
-    async insert(@Body() { name, isOffline, address }: LocationsCreateBodyDto) {
+    insert(
+        @Body() { name, isOffline, address }: LocationsCreateBodyDto,
+    ): Promise<InsertResultResponse<LocationRowResponse>> {
         return this.service.insert(name, isOffline, address);
     }
 
     @ApiOperation({ summary: "Update the item" })
     @ApiOkResponse({ example: { updated: LocationsController.SWAGGER_EXAMPLES.entity } })
     @ApiBadRequestResponse({ example: LocationsController.SWAGGER_EXAMPLES.validation_error })
-    @ApiInternalServerErrorResponse({ example: LocationsController.SWAGGER_EXAMPLES.internal_server_error })
+    @ApiInternalServerErrorResponse({
+        example: LocationsController.SWAGGER_EXAMPLES.internal_server_error,
+    })
+    @Can(AdminPolicy, "manage")
     @Put(":id")
-    async updateOne(@Param() { id }: IdParamDto, @Body() body: LocationsUpdateBodyDto) {
-        try {
-            return await this.service.updateOne(id, body);
-        } catch (e: unknown) {
-            if (typeof e === "object" && e !== null && "code" in e && "message" in e && e.code === "P2002") {
-                throw new BadRequestException(e.message);
-            }
-            throw new InternalServerErrorException(e);
-        }
+    updateOne(
+        @Param() { id }: IdParamDto,
+        @Body() body: LocationsUpdateBodyDto,
+    ): Promise<UpdateResultResponse<LocationRowResponse>> {
+        return this.service.updateOne(id, body);
     }
 }

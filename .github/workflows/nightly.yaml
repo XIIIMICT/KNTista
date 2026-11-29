@@ -1,0 +1,227 @@
+name: Nightly heavy suite
+
+# Heavy, report-oriented checks on disposable CI stands. This workflow is
+# deliberately NOT part of CI required: branch protection requires only the
+# exact "CI required" check emitted by ci.yaml. Every job name below is
+# prefixed "Nightly" so a scheduled run cannot shadow a per-PR check by name.
+# Scheduled runs execute only from the default branch; workflow_dispatch runs
+# from any branch. No monitoring jobs are included by project decision.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One night at a time; never cancel an expensive run already in progress.
+  group: nightly-heavy-suite
+  cancel-in-progress: false
+
+jobs:
+  config:
+    name: Nightly workflow and Compose validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: infra/uv.lock
+      - name: Validate GitHub Actions
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+      - name: Validate Compose
+        run: |
+          cp .env.example .env
+          docker compose --profile prod --profile dev config --quiet
+          docker compose -f infra/compose.ci.yaml config --quiet
+          KNTISTA_BACK_IMAGE=kntista-back:ci \
+            docker compose -f infra/compose.migrate.yaml config --quiet
+      - name: Reject host-wide port publications
+        run: |
+          uv run --directory infra python -m unittest discover -s . -p 'test_*.py'
+          uv run --directory infra python check_host_binds.py
+
+  back:
+    name: Nightly backend coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Synthetic fixtures only; no Postgres service, no production URL.
+      # AUTH_ENABLED=false keeps these hermetic tests secret-free.
+      AUTH_ENABLED: "false"
+      DATABASE_URL: postgresql://kntista:ci_password@127.0.0.1:15432/kntista_ci
+      PORT: "3000"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # Exact pin shared with ci.yaml: patch drift must not change the
+          # coverage result between a PR and a nightly run.
+          bun-version: "1.4.4"
+      - run: cp .env.example .env
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd back db:gen
+      - run: bun run --cwd back typecheck
+      - run: bun run --cwd back lint:check
+      - run: bun run --cwd back format:check
+      - run: bun run --cwd back test:coverage
+      - run: bun run --cwd back openapi:export
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-backend-coverage
+          path: back/coverage
+          retention-days: 7
+          if-no-files-found: ignore
+
+  front:
+    name: Nightly frontend coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: cp .env.example .env
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd front typecheck
+      - run: bun run --cwd front lint:check
+      - run: bun run --cwd front format:check
+      - run: bun run --cwd front test:coverage
+      - run: bun run --cwd front gen:openapi --check
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-frontend-coverage
+          path: front/coverage
+          retention-days: 7
+          if-no-files-found: ignore
+
+  dependencies:
+    name: Nightly dependency security and freshness (report-only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # Same exact pin as ci.yaml: audit results must not depend on which
+          # Bun patch release happens to be installed.
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - name: Reports — locked dependency audit and freshness
+        # DAY-ONE POLICY: `bun audit` and `bun outdated` are REPORT-ONLY. Exit
+        # codes are recorded in the summary and the artifact; this step always
+        # succeeds so a nightly cannot silently become a new merge gate.
+        # Promoting either scan to a blocking check is a separate maintainer
+        # decision after baseline findings are triaged. gitleaks is the
+        # exception: already a green per-PR gate, reused unchanged below.
+        shell: bash
+        run: |
+          set +e
+          mkdir -p reports
+          bun audit --json > reports/bun-audit.json 2> reports/bun-audit.stderr
+          bun_audit=$?
+          bun outdated > reports/bun-outdated.txt 2>&1
+          bun_outdated=$?
+          printf 'bun-audit=%s\nbun-outdated=%s\n' "$bun_audit" "$bun_outdated" > reports/scan-status.txt
+          {
+            echo "### Nightly dependency reports (day-one policy: REPORT-ONLY)"
+            echo "- bun audit exit: \`$bun_audit\`"
+            echo "- bun outdated exit: \`$bun_outdated\`"
+            echo "Artifact: \`nightly-dependency-reports\` (7-day retention)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Report-only by policy: these exit codes never fail the job."
+          exit 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-dependency-reports
+          path: reports
+          retention-days: 7
+          if-no-files-found: ignore
+
+  secrets:
+    name: Nightly gitleaks (blocking)
+    # Reused verbatim from ci.yaml. This scan already has a green per-PR gate,
+    # so it stays blocking; the new dependency scans above do not.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A secret committed and then deleted is still in every clone; a
+          # shallow scan would miss exactly the leak that matters most.
+          fetch-depth: 0
+      - name: Scan the history for secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_SUMMARY: true
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+
+  production_smoke:
+    name: Nightly production image smoke
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Loopback port of the isolated CI stand, not a production URL.
+      E2E_BASE_URL: http://127.0.0.1:15000
+      E2E_TEST_PASSWORD: ${{ format('e2e-nightly-{0}', github.run_id) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: docker/setup-buildx-action@v4
+      - name: Build backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./back/Dockerfile
+          target: prod
+          load: true
+          tags: kntista-back:ci
+          # Separate cache scopes: nightly builds never touch per-PR CI caches.
+          cache-from: type=gha,scope=back-nightly
+          cache-to: type=gha,mode=max,scope=back-nightly
+      - name: Build frontend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./front/Dockerfile
+          target: prod
+          load: true
+          tags: kntista-front:ci
+          cache-from: type=gha,scope=front-nightly
+          cache-to: type=gha,mode=max,scope=front-nightly
+      - name: Start the isolated stack
+        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180
+      - name: Install browser
+        working-directory: front
+        run: |
+          bun install --frozen-lockfile
+          bunx --no-install playwright install --with-deps chromium
+      - name: Browser smoke
+        run: bun run --cwd front test:e2e --project=smoke --reporter=list
+      - name: Collect container logs
+        if: always()
+        run: docker compose -f infra/compose.ci.yaml logs --no-color > container-logs.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-browser-and-container-reports
+          path: |
+            front/playwright-report
+            front/test-results
+            container-logs.txt
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the isolated stack
+        if: always()
+        run: docker compose -f infra/compose.ci.yaml down --volumes --remove-orphans

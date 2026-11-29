@@ -7,9 +7,13 @@ export const modulesData = [
     "Профессионально-трудовое воспитание",
 ].map((name, index) => ({ number: index + 1, name }));
 
-export const eventTypesData = ["Выставка", "Донорская акция", "Пост в соц. сетях", "Хакатон", "Конференция"].map(
-    (name) => ({ name }),
-);
+export const eventTypesData = [
+    "Выставка",
+    "Донорская акция",
+    "Пост в соц. сетях",
+    "Хакатон",
+    "Конференция",
+].map((name) => ({ name }));
 
 export const responsiblePersonsData = [
     "Стёпушкина П.К.",
@@ -27,6 +31,10 @@ export const locationsData = [
     { name: "Сервер Discord", isOffline: false },
     { name: "Профком обучающихся ДонНТУ", isOffline: true, address: "г. Донецк, ул. Артёма, 58" },
     { name: "1 корпус ДонНТУ", isOffline: true, address: "г. Донецк, ул. Артёма, 58" },
-    { name: "Донецкий клуб доноров", isOffline: true, address: "г. Донецк, ул. Розы Люксембург, 61" },
+    {
+        name: "Донецкий клуб доноров",
+        isOffline: true,
+        address: "г. Донецк, ул. Розы Люксембург, 61",
+    },
     { name: "ЦРМИР", isOffline: true, address: "г. Донецк, ул. Пархоменко, 4А" },
 ];

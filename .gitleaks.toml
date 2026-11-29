@@ -1,0 +1,16 @@
+title = "KNTista secret-scanning configuration"
+
+[extend]
+useDefault = true
+
+# False positives only. Each allowlist is scoped to ONE rule, ONE path and the
+# exact placeholder lines reviewed here, so a real credential committed to
+# .env (gitignored) or any other file is still reported.
+[[allowlists]]
+description = "Synthetic placeholder values in the committed env template are documentation, not credentials"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)\.env\.example$''']
+regexTarget = "line"
+regexes = [
+    '''^(POSTGRES_PASSWORD|JWT_SECRET|SEED_ADMIN_PASSWORD|E2E_TEST_PASSWORD)=[A-Za-z0-9_-]+$''',
+]

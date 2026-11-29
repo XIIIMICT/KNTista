@@ -1,12 +1,26 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 
+import { Prisma } from "../../generated/prisma/client";
 import { PrismaService } from "../prisma.service";
-
+import type {
+    DeletedRowCountResponse,
+    EventResponse,
+    EventWithRelationsResponse,
+    InsertResultResponse,
+    UpdateResultResponse,
+} from "./dto/responses.dto";
 import { isEventWithinRange } from "./event-date.utils";
 import { EventTypesService } from "./event-types.service";
 import { LocationsService } from "./locations.service";
 import { ModulesService } from "./modules.service";
 import { ResponsiblePersonsService } from "./responsible-persons.service";
+
+interface EventWithRelationsRow extends EventResponse {
+    module: { number: number; name: string };
+    location: { name: string; address: string | null; isOffline: boolean };
+    eventType: { name: string };
+    responsiblePerson: { name: string };
+}
 
 @Injectable()
 export class EventsService {
@@ -63,12 +77,111 @@ export class EventsService {
         }
         return (
             (await this.locationsService.getIdByName(location.data.name)) ??
-            (await this.locationsService.insert(location.data.name, location.data.isOffline, location.data.address))
-                .insertedOrRestored?.id
+            (
+                await this.locationsService.insert(
+                    location.data.name,
+                    location.data.isOffline,
+                    location.data.address,
+                )
+            ).insertedOrRestored?.id
         );
     }
 
-    async findAll(startDate?: Date, endDate?: Date) {
+    /** Reference lookups/creations that must commit together with the event. */
+    private async resolveLocationIdInTx(
+        tx: Prisma.TransactionClient,
+        location: {
+            id?: string;
+            data?: { name: string; isOffline: boolean; address?: string | null };
+        },
+    ) {
+        if (location.id) {
+            return location.id;
+        }
+        if (!location.data) {
+            return undefined;
+        }
+        const { name, isOffline, address } = location.data;
+        const existing = await tx.location.findFirst({
+            where: { name, isOffline },
+            select: { id: true, isDeleted: true },
+        });
+        if (existing) {
+            if (existing.isDeleted) {
+                await tx.location.update({
+                    where: { id: existing.id },
+                    data: { isDeleted: false },
+                });
+            }
+            return existing.id;
+        }
+        const created = await tx.location.create({
+            data: { name, isOffline, address: address ?? null },
+        });
+        return created.id;
+    }
+
+    private async resolveEventTypeIdInTx(
+        tx: Prisma.TransactionClient,
+        eventType: { id?: string; name?: string },
+    ) {
+        if (eventType.id) {
+            return eventType.id;
+        }
+        if (!eventType.name) {
+            return undefined;
+        }
+        const existing = await tx.eventType.findFirst({
+            where: { name: eventType.name },
+            select: { id: true, isDeleted: true },
+        });
+        if (existing) {
+            if (existing.isDeleted) {
+                await tx.eventType.update({
+                    where: { id: existing.id },
+                    data: { isDeleted: false },
+                });
+            }
+            return existing.id;
+        }
+        const created = await tx.eventType.create({ data: { name: eventType.name } });
+        return created.id;
+    }
+
+    private static toEventResponse(event: EventResponse): EventResponse {
+        return {
+            id: event.id,
+            moduleId: event.moduleId,
+            startDates: event.startDates,
+            endDate: event.endDate,
+            locationId: event.locationId,
+            name: event.name,
+            eventTypeId: event.eventTypeId,
+            responsiblePersonId: event.responsiblePersonId,
+            participantsCount: event.participantsCount,
+            links: event.links,
+            createdAt: event.createdAt,
+            updatedAt: event.updatedAt,
+        };
+    }
+
+    private static toEventWithRelationsResponse(
+        event: EventWithRelationsRow,
+    ): EventWithRelationsResponse {
+        return {
+            ...EventsService.toEventResponse(event),
+            module: { number: event.module.number, name: event.module.name },
+            location: {
+                name: event.location.name,
+                address: event.location.address,
+                isOffline: event.location.isOffline,
+            },
+            eventType: { name: event.eventType.name },
+            responsiblePerson: { name: event.responsiblePerson.name },
+        };
+    }
+
+    async findAll(startDate?: Date, endDate?: Date): Promise<EventWithRelationsResponse[]> {
         const currentDate = new Date();
         startDate ??= new Date(currentDate.getFullYear(), currentDate.getMonth());
         endDate ??= new Date(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0));
@@ -101,7 +214,11 @@ export class EventsService {
             },
         });
 
-        return events.filter((event) => isEventWithinRange(event.startDates, event.endDate, startDate, endDate));
+        return events
+            .filter((event) =>
+                isEventWithinRange(event.startDates, event.endDate, startDate, endDate),
+            )
+            .map((event) => EventsService.toEventWithRelationsResponse(event));
     }
 
     async insert({
@@ -118,38 +235,46 @@ export class EventsService {
         module: { id?: string; name?: string };
         startDates: Date[];
         endDate?: Date | null;
-        location: { id?: string; data?: { name: string; isOffline: boolean; address?: string | null } };
+        location: {
+            id?: string;
+            data?: { name: string; isOffline: boolean; address?: string | null };
+        };
         name: string;
         eventType: { id?: string; name?: string };
         responsiblePerson: { id?: string; name?: string };
         participantsCount: number;
         links: string[];
-    }) {
+    }): Promise<InsertResultResponse<EventResponse>> {
         const moduleId = await this.resolveModuleId(module);
         const responsiblePersonId = await this.resolveResponsiblePersonId(responsiblePerson);
-        const locationId = await this.resolveLocationId(location);
-        const eventTypeId = await this.resolveEventTypeId(eventType);
 
-        if (!moduleId || !locationId || !eventTypeId || !responsiblePersonId) {
-            throw new Error("Some of required fields are undefined");
-        }
+        // Auto-created reference rows and the event are one atomic unit: a
+        // failure must not leave orphaned dictionaries behind (AUDIT B-03).
+        const created = await this.prisma.$transaction(async (tx) => {
+            const locationId = await this.resolveLocationIdInTx(tx, location);
+            const eventTypeId = await this.resolveEventTypeIdInTx(tx, eventType);
 
-        const sortedStartDates = [...startDates].sort((a, b) => a.getTime() - b.getTime());
-        const created = await this.prisma.event.create({
-            data: {
-                moduleId,
-                startDates: sortedStartDates,
-                endDate: endDate ?? null,
-                locationId,
-                name,
-                eventTypeId,
-                responsiblePersonId,
-                participantsCount,
-                links,
-            },
+            if (!moduleId || !locationId || !eventTypeId || !responsiblePersonId) {
+                throw new BadRequestException("Не заполнены обязательные поля события");
+            }
+
+            const sortedStartDates = startDates.toSorted((a, b) => a.getTime() - b.getTime());
+            return tx.event.create({
+                data: {
+                    moduleId,
+                    startDates: sortedStartDates,
+                    endDate: endDate ?? null,
+                    locationId,
+                    name,
+                    eventTypeId,
+                    responsiblePersonId,
+                    participantsCount,
+                    links,
+                },
+            });
         });
 
-        return { insertedOrRestored: created };
+        return { insertedOrRestored: EventsService.toEventResponse(created) };
     }
 
     async updateOne(
@@ -187,7 +312,7 @@ export class EventsService {
             participantsCount?: number;
             links?: string[];
         },
-    ) {
+    ): Promise<UpdateResultResponse<EventResponse>> {
         const moduleId = module ? await this.resolveModuleId(module) : undefined;
         const responsiblePersonId = responsiblePerson
             ? await this.resolveResponsiblePersonId(responsiblePerson)
@@ -195,7 +320,7 @@ export class EventsService {
         const locationId = location ? await this.resolveLocationId(location) : undefined;
         const eventTypeId = eventType ? await this.resolveEventTypeId(eventType) : undefined;
 
-        const sortedStartDates = startDates?.slice().sort((a, b) => a.getTime() - b.getTime());
+        const sortedStartDates = startDates?.toSorted((a, b) => a.getTime() - b.getTime());
         const endDateValue = endDate === undefined ? undefined : (endDate ?? null);
 
         const data = {
@@ -220,12 +345,12 @@ export class EventsService {
         });
         if (result.count > 0) {
             const updated = await this.prisma.event.findFirst({ where: { id } });
-            return { updated };
+            return { updated: updated ? EventsService.toEventResponse(updated) : null };
         }
         return { updated: null };
     }
 
-    async deleteMany(ids: string[]) {
+    async deleteMany(ids: string[]): Promise<DeletedRowCountResponse> {
         const result = await this.prisma.event.deleteMany({ where: { id: { in: ids } } });
         return { deletedRowCount: result.count };
     }

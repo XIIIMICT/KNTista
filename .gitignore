@@ -1,77 +1,65 @@
-### IDEs and editors
-.idea/
-.project
-.classpath
-.c9/
-*.launch
-.settings/
-*.sublime-workspace
-.zed/
+# Deny-all by default: only paths explicitly re-included below enter the index.
+# Secrets, generated output, caches and local temp files stay out without a
+# long list of manual exclusions. Never commit .env or generated code.
+*
 
-### VS Code
-.vscode/
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
+# Root files (tracked entry points and tooling)
+!/AGENTS.md
+!/README.md
+!/AUDIT.md
+!/package.json
+!/bun.lock
+!/prek.toml
+!/compose.yaml
+!/justfile
+!/.env.example
+!/.gitattributes
+!/.gitignore
+!/.mcp.json
+!/opencode.json
+!/.gitleaks.toml
+!/.dockerignore
+!/LICENSE
 
-### Env files
-.env*
-!.env.template
-!.env.example
+# Directory trees: re-include the directory itself so git can descend into it.
+# Workspace contents are owned by their own rules (back/, front/) and the
+# documented trees below (.github/, docs/, infra/).
+!/.github/
+!/.github/**
+!/.agents/
+!/.agents/**
+!/.claude/
+!/.claude/**
+!/docs/
+!/docs/**
+!/infra/
+!/infra/**
+!/back/
+!/back/**
+!/front/
+!/front/**
 
-### Temp directory
-.temp/
-.tmp/
-
-### JS dependencies
+# Explicit ignores inside the whitelisted trees (last matching rule wins).
+.env
+.env.*
+!/.env.example
 node_modules/
-
-### Tests
-/coverage
-/.nyc_output
-
-### Generated output
-.react-router/
+.venv/
+__pycache__/
+*.pyc
 dist/
 build/
-bin/
+.next/
 generated/
-
-### Misc
-.DS_Store
-*.pem
-
-### Typescript
-*.tsbuildinfo
+.react-router/
 next-env.d.ts
-
-### Logs
-logs
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
 *.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
-
-### cp files
-*.cp
-
-### Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-### Diagnostic reports (https://nodejs.org/api/report.html)
-report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
-
-### Yarn
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/sdks
-!.yarn/versions
+.temp/
+.tmp/
+.bun-install/
+.bun-tmp/
+.DS_Store

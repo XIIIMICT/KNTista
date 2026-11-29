@@ -1,0 +1,237 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  config:
+    name: Workflow and Compose validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: infra/uv.lock
+      - name: Validate GitHub Actions
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+      - name: Validate Compose
+        # Only the committed template is copied: every value is synthetic and
+        # the developer's .env never enters CI.
+        run: |
+          cp .env.example .env
+          docker compose --profile prod --profile dev config --quiet
+          docker compose -f infra/compose.ci.yaml config --quiet
+          KNTISTA_BACK_IMAGE=kntista-back:ci \
+            docker compose -f infra/compose.migrate.yaml config --quiet
+      - name: Reject host-wide port publications
+        # The unit tests need no Docker daemon; the script renders both stacks
+        # and inspects the ports after profile and variable expansion.
+        run: |
+          uv run --directory infra python -m unittest discover -s . -p 'test_*.py'
+          uv run --directory infra python check_host_binds.py
+
+  back:
+    name: Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Hermetic unit tests: no Postgres service and AUTH_ENABLED=false, so no
+      # JWT secret is needed. These are syntactically valid fixtures for config
+      # validation, never production credentials.
+      AUTH_ENABLED: "false"
+      DATABASE_URL: postgresql://kntista:ci_password@127.0.0.1:15432/kntista_ci
+      PORT: "3000"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # Exact pin: a floating "1.4" changes test and Prisma behaviour
+          # between a green local run and CI.
+          bun-version: "1.4.4"
+      - name: Prepare synthetic env file
+        # db:gen reads ../.env; the template is the only env source in CI.
+        run: cp .env.example .env
+      - run: bun install --frozen-lockfile
+      - name: Generate Prisma client
+        run: bun run --cwd back db:gen
+      - run: bun run --cwd back typecheck
+      - run: bun run --cwd back lint:check
+      - run: bun run --cwd back format:check
+      - name: Unit tests with coverage
+        run: bun run --cwd back test:coverage
+      - name: OpenAPI export
+        # Minimum gate: the in-process exporter must run against the committed
+        # schema. When a committed contract is added, compare the output here
+        # with `git diff --exit-code` instead of only checking the exit code.
+        run: bun run --cwd back openapi:export
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: backend-coverage
+          path: back/coverage
+          retention-days: 7
+          if-no-files-found: ignore
+
+  front:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # Same exact pin as the back job; generated contract output must be
+          # reproducible between PR runs.
+          bun-version: "1.4.4"
+      - name: Prepare synthetic env file
+        # `front typecheck` includes next typegen with --env-file ../.env.
+        run: cp .env.example .env
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd front typecheck
+      - run: bun run --cwd front lint:check
+      - run: bun run --cwd front format:check
+      - name: Unit tests with a 65% coverage floor
+        run: bun run --cwd front test:coverage
+      - name: Generated API contract freshness
+        run: bun run --cwd front gen:openapi --check
+      - name: Verify the smoke project actually lists its regressions
+        # Playwright's config lives in front/, so discovery runs there. The
+        # helper fails on missing specs; never assert an exact test count.
+        working-directory: front
+        run: |
+          bunx --no-install playwright test --project=smoke --list > smoke-discovery.txt
+          cat smoke-discovery.txt
+          bun e2e/check-smoke-discovery.mjs smoke-discovery.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: frontend-reports
+          path: |
+            front/coverage
+            front/smoke-discovery.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A secret committed and then deleted is still in every clone; a
+          # shallow scan would miss exactly the leak that matters.
+          fetch-depth: 0
+      - name: Scan the history for secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No config override and no silent ignores: a false positive is
+          # fixed with a reason in .gitleaks.toml, never by lowering the gate.
+          GITLEAKS_ENABLE_SUMMARY: true
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
+
+  production:
+    name: Production images and browser smoke
+    needs: [config, back, front]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # Loopback port of the isolated stack in infra/compose.ci.yaml, not a
+      # production URL.
+      E2E_BASE_URL: http://127.0.0.1:15000
+      # Per-run synthetic credential for the isolated stand only. It is never
+      # a repository secret and is never written to a file or an artifact.
+      E2E_TEST_PASSWORD: ${{ format('e2e-{0}', github.run_id) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: docker/setup-buildx-action@v4
+      - name: Build backend image
+        # Built ONCE, loaded locally, then reused for smoke and for release.
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./back/Dockerfile
+          target: prod
+          load: true
+          tags: kntista-back:ci
+          cache-from: type=gha,scope=back
+          cache-to: type=gha,mode=max,scope=back
+      - name: Build frontend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./front/Dockerfile
+          target: prod
+          load: true
+          tags: kntista-front:ci
+          cache-from: type=gha,scope=front
+          cache-to: type=gha,mode=max,scope=front
+      - name: Start the isolated stack
+        # --wait uses the healthchecks; --no-build prevents a second build
+        # with a different cache context.
+        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180
+      - name: Install browser
+        working-directory: front
+        run: |
+          bun install --frozen-lockfile
+          bunx --no-install playwright install --with-deps chromium
+      - name: Browser smoke
+        run: bun run --cwd front test:e2e --project=smoke --reporter=list
+      - name: Export the exact tested images for a release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: docker save -o production-images.tar kntista-back:ci kntista-front:ci
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: production-images
+          path: production-images.tar
+          retention-days: 1
+          compression-level: 0
+      - name: Collect container logs
+        if: always()
+        run: docker compose -f infra/compose.ci.yaml logs --no-color > container-logs.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-and-container-reports
+          path: |
+            front/playwright-report
+            front/test-results
+            container-logs.txt
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the isolated stack
+        if: always()
+        run: docker compose -f infra/compose.ci.yaml down --volumes --remove-orphans
+
+  required:
+    name: CI required
+    # The single branch-protection check. `always()` makes a failed or skipped
+    # dependency visible instead of silently green.
+    if: always()
+    needs: [config, back, front, secrets, production]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

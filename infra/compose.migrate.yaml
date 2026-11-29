@@ -1,0 +1,33 @@
+# One-off production migration job. Uses the SAME image as the deployed app,
+# never a second "migrate" image. The CLI runs as root so it can prepare its
+# engine cache; the application itself always runs as the unprivileged `bun`
+# user and never runs migrations at startup.
+#
+#   KNTISTA_BACK_IMAGE=ghcr.io/<owner>/kntista-back:<tag> \
+#     docker compose -f infra/compose.migrate.yaml run --rm migrate
+#
+# Pin the deployed tag or digest. `latest` is deliberately refused below.
+name: kntista-migrate
+
+services:
+  migrate:
+    image: ${KNTISTA_BACK_IMAGE:?set KNTISTA_BACK_IMAGE to the exact deployed tag or digest, never latest}
+    user: root
+    working_dir: /app/back
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        case "$KNTISTA_BACK_IMAGE" in
+          *latest*) echo "refusing mutable image tag" >&2; exit 2 ;;
+        esac
+        bun run -b prisma migrate deploy
+    environment:
+      KNTISTA_BACK_IMAGE: ${KNTISTA_BACK_IMAGE}
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB required}
+    networks:
+      prod: {}
+
+networks:
+  prod:
+    name: kntista-net
+    external: true

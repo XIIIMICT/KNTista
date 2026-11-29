@@ -1,0 +1,51 @@
+#:schema https://www.schemastore.org/prek.json
+
+orphan = true
+default_stages = ["pre-commit"]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "oxfmt"
+name = "oxfmt"
+# Call the binary directly: a project-wide `bun run format` would rewrite files
+# another agent is editing right now.
+entry = "bunx oxfmt"
+language = "system"
+files = '\.(cjs|css|cts|js|json|jsonc|jsx|mjs|mts|scss|ts|tsx)$'
+require_serial = true
+
+[[repos.hooks]]
+id = "oxlint"
+name = "oxlint"
+# JS/TS only: oxlint fails on CSS/JSON-only file lists, oxfmt handles those.
+entry = "bunx oxlint --fix"
+language = "system"
+files = '\.(cjs|cts|js|jsx|mjs|mts|ts|tsx)$'
+require_serial = true
+
+[[repos.hooks]]
+id = "bun-test"
+name = "bun test"
+entry = "bun test"
+language = "system"
+pass_filenames = false
+files = '^(package\.json|bunfig\.toml|tsconfig.*\.json|.*\.(cts|mts|ts|tsx))$'
+
+[[repos.hooks]]
+id = "bun-typecheck"
+name = "bun typecheck"
+# Staged files at commit, the whole tree in CI.
+entry = "bun typecheck"
+language = "system"
+files = '\.(cjs|cts|js|jsx|mjs|mts|ts|tsx)$'
+require_serial = true
+
+[[repos.hooks]]
+id = "bun-lock"
+name = "bun lock"
+entry = "bun install --lockfile-only"
+language = "system"
+pass_filenames = false
+files = '^package\.json$'

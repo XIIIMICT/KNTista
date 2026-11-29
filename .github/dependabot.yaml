@@ -1,8 +1,47 @@
 version: 2
 updates:
-    - package-ecosystem: "npm"
-      schedule:
-          interval: "monthly"
-      ignore:
-          - dependency-name: "*"
-            update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: docker
+    directory: /back
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /front
+    schedule:
+      interval: weekly
+
+  # Patch updates stay grouped/ignored for npm only: a patch release can still
+  # change lockfile resolution, and CI pins the toolchain exactly. Security
+  # fixes arrive through the dependency-review gate on pull requests.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]
+
+  - package-ecosystem: npm
+    directory: /back
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]
+
+  - package-ecosystem: npm
+    directory: /front
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]

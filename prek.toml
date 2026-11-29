@@ -1,0 +1,44 @@
+#:schema https://www.schemastore.org/prek.json
+
+# This is an independent hook set; do not inherit hooks from another directory.
+orphan = true
+
+# No `manual` stage: static checkers run on staged files at commit and the
+# whole tree in CI (maintainer decision 2026-11-29).
+default_install_hook_types = ["pre-commit"]
+default_stages = ["pre-commit"]
+
+# Root hygiene only. Type/lint/format checkers are owned by back/ and front/.
+# husky and lint-staged were removed; prek is the only hook runner.
+[[repos]]
+repo = "builtin"
+
+[[repos.hooks]]
+id = "check-added-large-files"
+# Guard against accidental binary dumps in commits.
+
+[[repos.hooks]]
+id = "check-merge-conflict"
+# Reject unresolved <<<<<<< / ======= / >>>>>>> markers.
+
+[[repos.hooks]]
+id = "check-yaml"
+# Workflow/compose YAML must parse.
+
+[[repos.hooks]]
+id = "end-of-file-fixer"
+# Every text file ends with exactly one newline.
+
+[[repos.hooks]]
+id = "trailing-whitespace"
+# No trailing spaces on text lines.
+
+[[repos.hooks]]
+id = "mixed-line-ending"
+args = ["--fix=lf"]
+# .gitattributes pins LF; normalize mixed endings on commit.
+
+[[repos.hooks]]
+id = "fix-byte-order-marker"
+types = ["text"]
+# UTF-8 without BOM is a hard requirement.

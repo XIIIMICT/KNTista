@@ -1,0 +1,22 @@
+# Review ownership for the paths where a mistake is expensive.
+# GitHub matches the LAST pattern that fits, so specific rules sit below the
+# catch-all. This file only REQUESTS a reviewer; enforcing it (and blocking a
+# merge without that review) is the "Require review from Code Owners" branch
+# protection setting, which lives in the repository, not here.
+
+# Default: the maintainer reviews everything.
+* @XIIIMICT
+
+# CI contract: a change here can turn a broken build green.
+/.github/ @XIIIMICT
+
+# Deployment: compose profiles, isolated CI stack and the host-bind guard.
+/compose.yaml @XIIIMICT
+/infra/ @XIIIMICT
+
+# Applied migrations are immutable; a wrong one cannot be undone on a stand
+# that already ran it.
+/back/prisma/migrations/ @XIIIMICT
+
+# Generated contract: never hand-edit, only regenerate through the exporter.
+/front/src/shared/api/generated/ @XIIIMICT
