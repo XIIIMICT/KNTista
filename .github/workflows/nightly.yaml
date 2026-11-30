@@ -38,6 +38,7 @@ jobs:
           docker compose --profile prod --profile dev config --quiet
           docker compose -f infra/compose.ci.yaml config --quiet
           KNTISTA_BACK_IMAGE=kntista-back:ci \
+          POSTGRES_USER=kntista POSTGRES_PASSWORD=ci_password POSTGRES_DB=kntista \
             docker compose -f infra/compose.migrate.yaml config --quiet
       - name: Reject host-wide port publications
         run: |
@@ -88,6 +89,7 @@ jobs:
           bun-version: "1.4.4"
       - run: cp .env.example .env
       - run: bun install --frozen-lockfile
+      - run: bun run --cwd back db:gen
       - run: bun run --cwd front typecheck
       - run: bun run --cwd front lint:check
       - run: bun run --cwd front format:check
