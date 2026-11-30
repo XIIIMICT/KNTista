@@ -28,8 +28,8 @@
 !/.github/**
 !/.agents/
 !/.agents/**
-!/.claude/
-!/.claude/**
+# Claude Code skills are intentionally not stored here: use .agents/skills.
+.claude/
 !/docs/
 !/docs/**
 !/infra/

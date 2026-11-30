@@ -79,3 +79,7 @@ openapi:
 # Установка git-хуков prek (husky/lint-staged удалены).
 hooks-install:
     prek install
+
+# Обновление официальных NestJS agent skills в .agents/skills.
+skills-update:
+    bunx @nestjs/skills@latest add --agent agents

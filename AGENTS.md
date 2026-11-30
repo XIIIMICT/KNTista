@@ -70,10 +70,23 @@ Just's grammar forbids `:` in recipe names, so `just lint-check` /
   `read`/`edit`/`write`, not shell text replacement; re-read garbled shell output
   before "fixing" it.
 - No throwaway helper scripts when one command or built-in tool suffices.
-- MCP: `.mcp.json` (Claude/other clients) declares Arc, next-devtools, browsermcp;
-  `opencode.json` declares the same servers in OpenCode V2 `mcp.servers` shape.
-  Arc's first connect opens a browser sign-in; if a server is unavailable, say
-  so and ask rather than fetching docs by a different route.
+- MCP: `.mcp.json` (Claude/other clients) declares Arc, Prisma, next-devtools,
+  browsermcp; `opencode.json` declares the same servers in OpenCode V2
+  `mcp.servers` shape. Arc's first connect opens a browser sign-in; if a server
+  is unavailable, say so and ask rather than fetching docs by a different route.
+
+## Agent skills
+
+The official NestJS agent skills are committed in `.agents/skills/` (the
+`agents` target, read by Codex, Cursor and OpenCode). `.claude/skills/` is
+deliberately not stored: it would be an identical duplicate. Agents load a
+skill when the task matches; do not paste its content into other docs.
+
+- Update them with `just skills-update` (`bunx @nestjs/skills@latest add
+  --agent agents`), then commit the resulting diff.
+- The documentation index for the framework is
+  https://docs.nestjs.com/llms.txt; fetch the one chapter you need as markdown
+  (`https://docs.nestjs.com/<chapter>.md`), not `llms-full.txt`.
 
 ## Git, commits, decisions
 
