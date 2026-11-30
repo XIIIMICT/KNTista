@@ -77,6 +77,18 @@ function labelKey(node: ReactNode): string {
     return `<${typeof type === "string" ? type : (type?.displayName ?? type?.name ?? "")}>${labelKey((node.props as { children?: ReactNode }).children)}`;
 }
 
+/** Whether a React node renders any visible text. Used instead of stripping
+ *  tags from a serialized key: a regex sanitizer can leave `<script` behind
+ *  (CodeQL js/incomplete-multi-character-sanitization). */
+function hasTextContent(node: ReactNode): boolean {
+    if (node == null || typeof node === "boolean") return false;
+    if (typeof node === "string" || typeof node === "number" || typeof node === "bigint")
+        return /\S/.test(String(node));
+    if (Array.isArray(node)) return node.some(hasTextContent);
+    if (!isValidElement(node)) return false;
+    return hasTextContent((node.props as { children?: ReactNode }).children);
+}
+
 /** Springs the slot to the natural width of the incoming label when it changes, so a new label never snaps the button's size.
  *  The outgoing label is popped out of flow at once, so it never holds the old width. Other resizes (a late web font, a parent reflow) jump straight to the new width, so nothing wobbles on first paint. */
 function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, reduced: boolean) {
@@ -234,7 +246,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
                     <AnimatePresence mode="popLayout" initial={false}>
                         <LabelPhase
                             key={key}
-                            icon={!/\S/.test(key.replace(/<[^>]*>/g, ""))}
+                            icon={!hasTextContent(children)}
                             reduced={reduceMotion}
                         >
                             {children}

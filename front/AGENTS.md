@@ -135,6 +135,9 @@ of identifiers, comments, commits and agent docs.
 - Static checkers run on staged files at commit and the whole tree in CI
   (maintainer policy 2026-11-29; `docs/WORKFLOW.md`).
 - Never hand-edit `openapi.d.ts`; regenerate and check the diff instead.
+- `src/components/arc/button/button.tsx` carries a local security patch:
+  `hasTextContent(children)` replaces regex tag-stripping that CodeQL flagged
+  as `js/incomplete-multi-character-sanitization`. Preserve it on Arc upgrades.
 - Installed Arc sources under `src/components/arc/` carry a one-line
   `@ts-nocheck`: their published types predate `exactOptionalPropertyTypes`.
   Do not remove the shim or edit Arc internals; re-evaluate on Arc upgrades.

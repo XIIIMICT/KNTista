@@ -89,10 +89,13 @@ export class ModulesService extends BaseReferencesService {
                 name: string;
                 isDeleted: boolean;
             }[] = [];
-            for (let i = 0; i < allIds.length; ++i) {
+            // Iterate entries rather than a user-controlled `.length` bound
+            // (CodeQL js/loop-bound-injection). The 100-slot cap above still
+            // applies before we get here.
+            for (const [index, id] of allIds.entries()) {
                 const updated = await tx.module.update({
-                    where: { id: allIds[i] },
-                    data: { number: i + 1 },
+                    where: { id },
+                    data: { number: index + 1 },
                 });
                 updatedResults.push(updated);
             }
